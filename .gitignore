@@ -3,3 +3,4 @@ node_modules/
 coverage/
 *.log
 .claude/diversity-classifier.json
+.claude/scheduled_tasks.lock
