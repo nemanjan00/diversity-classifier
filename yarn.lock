@@ -810,15 +810,15 @@
   dependencies:
     "@tybys/wasm-util" "^0.10.3"
 
-"@nemanjan00/qrp-shadcdn@^0.3.1":
-  version "0.3.1"
-  resolved "https://registry.yarnpkg.com/@nemanjan00/qrp-shadcdn/-/qrp-shadcdn-0.3.1.tgz#7d9e0ef92a3ade4507fa2678959089b0b55f650d"
-  integrity sha512-H3pIDLwNiO5dg1rOjWQv/giuE35q2kAPZulG6mrw63OPpSMEyuZhDp7++dzmAx6ede07Umb3Y1yLxGZX7quAkQ==
+"@nemanjan00/qrp-shadcdn@^0.4.2":
+  version "0.4.2"
+  resolved "https://registry.yarnpkg.com/@nemanjan00/qrp-shadcdn/-/qrp-shadcdn-0.4.2.tgz#ee954337180440a55f9f71cbd96d2f36b0796297"
+  integrity sha512-4p3OmLLbm7895khvCi+2rVH3CRut5M4GuN+YqdojD2qhksBNAVWzyYCIdOya7+/DT40VnsrfNGErxYMH/tlpmQ==
 
-"@nemanjan00/qrp@^0.13.1":
-  version "0.13.1"
-  resolved "https://registry.yarnpkg.com/@nemanjan00/qrp/-/qrp-0.13.1.tgz#d9d732b64de3e0d5fb605b3128b91a1d08f004fe"
-  integrity sha512-qVXbfJSdMcLyxUiFp2tFstbTXg8fnCh/yDcgtxqtyeB1hnJAZYKd55W37M8RLEYPqOH816ttc7qqI/Duv2BiVA==
+"@nemanjan00/qrp@^0.15.1":
+  version "0.15.1"
+  resolved "https://registry.yarnpkg.com/@nemanjan00/qrp/-/qrp-0.15.1.tgz#e567448296abff136eb4094d484b9cd9faa74faf"
+  integrity sha512-YBkDlT44M/P7TgSbn2BA7Xx39osHIQKJ8e0A32SA2dm+t1FQnauHLPu/A+NH59n9kEWP6gP/0E2pJ3tisfNL9Q==
 
 "@nodelib/fs.scandir@2.1.5":
   version "2.1.5"
