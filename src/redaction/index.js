@@ -102,7 +102,7 @@ const createRedaction = () => {
 					try {
 						new RegExp(source, "g");
 					} catch (e) {
-						throw new Error("Invalid redaction pattern " + source + ": " + e.message);
+						throw new Error("Invalid redaction pattern " + source + ": " + e.message, { cause: e });
 					}
 				});
 				state.patterns = [].concat(c.patterns);

@@ -926,7 +926,7 @@ const createPatterns = () => {
 			try {
 				new RegExp(def.regex);
 			} catch (e) {
-				throw new Error("Invalid regex: " + e.message);
+				throw new Error("Invalid regex: " + e.message, { cause: e });
 			}
 
 			if (/\(\?<[A-Za-z]/.test(def.regex)) {
