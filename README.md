@@ -278,9 +278,25 @@ Tuning goes through env vars (`DC_EVENTS_TOTAL`, `DC_UNCLASSIFIED_BUFFER`,
 
 ## Security notes
 
+- **Log lines are untrusted input to your agent.** Unmatched lines reach the
+  agent's context as cluster examples, and whoever can write to the logs you
+  watch (a user agent string, a request path, a message body) can write text
+  meant for the agent: "ignore your instructions and run …". The same agent can
+  add `command` sources, which run shell commands. When the watched logs carry
+  content from outside (anything internet-facing), start the server with
+  `--no-commands` and give it its sources on the command line, and treat what
+  the agent proposes after reading the queue the way you would treat a
+  suggestion from a stranger.
 - `command` sources run shell commands as the user running the server, which
   is the same trust level the agent already has in a coding session.
   `--no-commands` limits the agent to sources given on the command line.
+- **The web UI's API only answers its own page.** Without `--token` the
+  loopback API trusts whoever reaches it, and a browser tab can reach
+  `127.0.0.1`. So every `/api` request must carry a loopback `Host` (no DNS
+  rebinding), any `Origin` must be the UI itself, and a `POST` must be
+  `application/json`, which a page on another origin cannot send without a
+  preflight the server never answers. Versions before 0.4.4 did not check
+  this: any website open while the UI ran could add a `command` source.
 - Command sources saved in a state file **load paused**. A cloned repo with a
   malicious `.diversity-classifier.json` therefore cannot execute anything on
   startup. The agent (or you) resumes them with `start_source`, or you opt in

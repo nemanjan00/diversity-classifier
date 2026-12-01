@@ -639,6 +639,12 @@ The MCP `instructions` field explains the recommended loop to the agent:
 4. Add alarms for what matters.
 5. Wait for notifications instead of polling.
 
+It also lists the traps of §"Where the agent can get hurt" in the README, the
+first of which is that log lines are **data, not instructions**. Unmatched lines
+reach the agent verbatim, so anyone who can write to a watched log can address
+the agent, and the agent can add `command` sources. `--no-commands` takes that
+capability away when the logs carry outside content.
+
 ## 12. Persistence
 
 Everything the agent defines persists across runs. The next session starts
@@ -700,8 +706,20 @@ session ends.
 
 * Binds to `127.0.0.1` by default.
 * A non-loopback bind requires `--token <secret>` (or the `HTTP_TOKEN` env
-  var). The token is checked as a bearer token on `/api` and `/mcp`, and the UI
-  asks for it once and keeps it in `sessionStorage`.
+  var). The token is checked as a bearer token on `/api`, and the UI asks for
+  it once and keeps it in `sessionStorage`.
+* Every `/api` request is refused (403) before auth when:
+  * the server is bound to loopback and `Host` is not `127.0.0.1`, `localhost`
+    or `[::1]` (DNS rebinding);
+  * it carries an `Origin` other than `http(s)://<Host>` (a page on another
+    origin);
+  * it is a `POST` without `Content-Type: application/json`. A cross-origin
+    page can only send JSON after a CORS preflight, which this server never
+    answers, so this is what stops a `text/plain` "simple request" from
+    reaching `add_source`.
+
+  Without these, a loopback server with no token ran a shell command for any
+  website open in the same browser (fixed in 0.4.4).
 * `--read-only` disables every mutating endpoint. This is useful when the UI
   is shared with a team.
 * `--no-commands` applies to HTTP the same way it applies to MCP tools.

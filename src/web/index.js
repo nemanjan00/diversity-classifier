@@ -14,6 +14,9 @@ const STATS_INTERVAL_MS = 2000;
 const TAIL_MAX_PER_SECOND = 50;
 const LOOPBACK = ["127.0.0.1", "::1", "localhost"];
 
+/* what a browser puts in Host for a loopback server; anything else is DNS rebinding */
+const LOOPBACK_HOSTNAMES = ["127.0.0.1", "localhost", "[::1]"];
+
 const MIME = {
 	".html": "text/html; charset=utf-8",
 	".js": "text/javascript; charset=utf-8",
@@ -98,6 +101,54 @@ const readBody = (req) => {
 	});
 };
 
+/**
+ * @param {string} host Host header, e.g. "127.0.0.1:7070" or "[::1]:7070"
+ * @returns {string} the hostname without its port, lowercased
+ */
+const hostnameOf = (host) => {
+	const value = String(host || "").toLowerCase();
+
+	if (value.indexOf("[") === 0) {
+		return value.slice(0, value.indexOf("]") + 1);
+	}
+
+	return value.split(":")[0];
+};
+
+/**
+ * Why a request to /api must be refused before it reaches a tool, or null.
+ *
+ * Without a token the loopback API trusts whoever can reach it, and a browser
+ * tab can: a page may POST a text/plain body to 127.0.0.1 with no preflight
+ * (one call to add_source runs a shell command), or rebind its own hostname to
+ * 127.0.0.1 and read the answers. So the Host must be a loopback name, any
+ * Origin must be this server, and a POST must declare JSON, which a cross
+ * origin page cannot do without a preflight this server never answers.
+ *
+ * @param {http.IncomingMessage} req
+ * @param {string} boundHost the address the server listens on
+ * @returns {?string}
+ */
+const rejection = (req, boundHost) => {
+	const host = req.headers.host || "";
+
+	if (LOOPBACK.indexOf(boundHost) !== -1 && LOOPBACK_HOSTNAMES.indexOf(hostnameOf(host)) === -1) {
+		return "unexpected Host header";
+	}
+
+	const origin = req.headers.origin;
+
+	if (origin && origin !== "http://" + host && origin !== "https://" + host) {
+		return "cross-origin request";
+	}
+
+	if (req.method === "POST" && !/^application\/json\b/i.test(req.headers["content-type"] || "")) {
+		return "Content-Type must be application/json";
+	}
+
+	return null;
+};
+
 const tokenMatches = (expected, given) => {
 	if (!given) {
 		return false;
@@ -115,7 +166,7 @@ const tokenMatches = (expected, given) => {
 const createWeb = (engine, options) => {
 	const settings = options.settings;
 	const log = options.log;
-	const state = { server: null, url: null, clients: new Set(), statsTimer: null };
+	const state = { server: null, host: null, url: null, clients: new Set(), statsTimer: null };
 	const ctx = { origin: "ui", readOnly: !!settings.READ_ONLY };
 
 	const authorised = (req, url) => {
@@ -223,6 +274,13 @@ const createWeb = (engine, options) => {
 	};
 
 	const handleApi = (req, res, url) => {
+		const refused = rejection(req, state.host);
+
+		if (refused) {
+			sendJson(res, 403, { error: refused });
+			return;
+		}
+
 		if (!authorised(req, url)) {
 			sendJson(res, 401, { error: "unauthorised" });
 			return;
@@ -342,6 +400,7 @@ const createWeb = (engine, options) => {
 				});
 				server.listen(port, host, () => {
 					state.server = server;
+					state.host = host;
 					const address = server.address();
 					const shownHost = host.indexOf(":") !== -1 ? "[" + host + "]" : host;
 					state.url = "http://" + shownHost + ":" + address.port + "/" + (settings.HTTP_TOKEN ? "#token=" + encodeURIComponent(settings.HTTP_TOKEN) : "");

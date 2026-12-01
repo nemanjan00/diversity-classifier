@@ -41,6 +41,32 @@ const post = (base, tool, body, headers) => {
 	});
 };
 
+/**
+ * A request the way node's http client sends it, so Host can be forged.
+ *
+ * @param {string} base
+ * @param {{ method: string, path: string, headers: object, body: string }} options
+ * @returns {Promise<{ status: number, body: string }>}
+ */
+const rawRequest = (base, options) => {
+	return new Promise((resolve, reject) => {
+		const url = new URL(base + options.path);
+		const req = http.request({ host: url.hostname, port: url.port, method: options.method, path: url.pathname, headers: options.headers }, (res) => {
+			let body = "";
+			res.on("data", (chunk) => {
+				body += chunk;
+			});
+			res.on("end", () => {
+				resolve({ status: res.statusCode, body });
+			});
+		});
+		req.on("error", reject);
+		req.end(options.body || "");
+	});
+};
+
+const SOURCE = JSON.stringify({ name: "x", type: "command", command: "true", restart: false });
+
 describe("web server", () => {
 	test("REST mirrors tools; vendor files are served; traversal is blocked", () => {
 		return start().then((ctx) => {
@@ -125,6 +151,85 @@ describe("web server", () => {
 					});
 				});
 				req.on("error", reject);
+			});
+		});
+	});
+
+	describe("a browser tab cannot drive the loopback API", () => {
+		let ctx = null;
+
+		beforeEach(() => {
+			return start().then((started) => {
+				ctx = started;
+			});
+		});
+
+		afterEach(() => {
+			ctx.web.close();
+			ctx.engine.stop();
+		});
+
+		const sources = () => {
+			return post(ctx.base, "list_sources", {}).then((res) => {
+				return res.json.sources || res.json;
+			});
+		};
+
+		test("refuses a cross-origin text/plain POST (no preflight in a browser)", () => {
+			return rawRequest(ctx.base, {
+				method: "POST",
+				path: "/api/add_source",
+				headers: { "content-type": "text/plain", origin: "https://evil.example", host: ctx.base.replace("http://", "") },
+				body: SOURCE
+			}).then((res) => {
+				expect(res.status).toBe(403);
+				return sources();
+			}).then((list) => {
+				expect(JSON.stringify(list)).not.toMatch(/"x"/);
+			});
+		});
+
+		test("refuses a POST that does not declare JSON, even without an Origin", () => {
+			return rawRequest(ctx.base, {
+				method: "POST",
+				path: "/api/add_source",
+				headers: { "content-type": "text/plain", host: ctx.base.replace("http://", "") },
+				body: SOURCE
+			}).then((res) => {
+				expect(res.status).toBe(403);
+				expect(res.body).toMatch(/application\/json/);
+			});
+		});
+
+		test("refuses a cross-origin POST that does declare JSON", () => {
+			return post(ctx.base, "add_source", JSON.parse(SOURCE), { origin: "https://evil.example" }).then((res) => {
+				expect(res.status).toBe(403);
+			});
+		});
+
+		test("refuses a rebound Host name", () => {
+			const port = new URL(ctx.base).port;
+
+			return rawRequest(ctx.base, {
+				method: "GET",
+				path: "/api/meta",
+				headers: { host: "evil.example:" + port }
+			}).then((res) => {
+				expect(res.status).toBe(403);
+				expect(res.body).toMatch(/Host/);
+			});
+		});
+
+		test("still serves its own page: same-origin JSON on localhost", () => {
+			const port = new URL(ctx.base).port;
+
+			return rawRequest(ctx.base, {
+				method: "POST",
+				path: "/api/stats",
+				headers: { "content-type": "application/json", origin: "http://localhost:" + port, host: "localhost:" + port },
+				body: "{}"
+			}).then((res) => {
+				expect(res.status).toBe(200);
 			});
 		});
 	});
