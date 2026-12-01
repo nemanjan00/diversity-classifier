@@ -38,6 +38,10 @@ approved deviations:
 - **Web UI** (`src/web/public/`): `main.js` → `lib/` (api, view = URL-synced hash state, live = SSE, charts = inline SVG, shell, editor, viz) and one module per page in `pages/`. Import everything from the single qrp-shadcdn bundle (one qrp core). No external URLs, so it works offline.
 - Module layout: one folder per module with `index.js`, and tests in
   `__tests__/` beside it.
+- **Engine parts** (`src/engine/*.js`) are factories that take the shared
+  `core` object built in `createEngine`. `core.alarms`, `core.sources` and
+  `core.state` are created after the engine (they call back into it), so read
+  them from `core` at call time, never copy them into a local at factory time.
 
 ## Commands
 

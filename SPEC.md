@@ -866,7 +866,15 @@ src/metrics/              event store, aggregates, histogram, timeseries, search
 src/alarms/               alarm engine
 src/notifier/             debounced digests, channel + logging delivery
 src/sources/              file / command / tcp / unix / tool sources
-src/engine/               wiring: record → classify → metrics/alarms | clusterer
+src/engine/               wiring and the engine API; its parts share one `core` context:
+  pipeline.js             ingest: redact, classify, envelope multiline, record | queue
+  retro.js                retroactive classification of the queue and stored events
+  persistence.js          state snapshot, loading the layers, definition ordering
+  dry-run.js              test_classifier
+  wait.js                 wait
+  overview.js             stats
+  digest.js               the unclassified digest
+  queries.js              search, aggregate, timeseries
 src/state/                persistence
 src/mcp/                  tool + resource definitions and handlers (shared by MCP and REST)
 src/web/                  HTTP server, REST adapter, SSE, auth; public/ holds the static UI
