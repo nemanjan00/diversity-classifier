@@ -1,10 +1,9 @@
 {
-	"name": "@nemanjan00/diversity-streamer",
-	"version": "0.4.4",
+	"name": "@nemanjan00/diversity-classifier",
+	"version": "0.5.0",
 	"description": "MCP server that lets an AI agent watch log streams cheaply: teach it templates, get only unknown lines, metrics and alarms",
 	"main": "src/engine/index.js",
 	"bin": {
-		"diversity-streamer": "bin/mcp.js",
 		"diversity-classifier": "bin/mcp.js"
 	},
 	"license": "MIT",
