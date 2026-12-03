@@ -47,7 +47,10 @@ const createEngine = (options) => {
 	const clusterer = createClusterer({
 		bufferSize: settings.UNCLASSIFIED_BUFFER,
 		maxClusters: settings.MAX_CLUSTERS,
-		examples: settings.CLUSTER_EXAMPLES
+		examples: settings.CLUSTER_EXAMPLES,
+		recognise: (texts) => {
+			return patterns.recognise(texts);
+		}
 	});
 	const metrics = createMetrics({
 		perClassifier: settings.EVENTS_PER_CLASSIFIER,
@@ -172,6 +175,7 @@ const createEngine = (options) => {
 						used_by: classifiers.usingParsers([def.name])
 					};
 				}),
+				builtin_parsers: patterns.listBuiltinParsers(),
 				builtin_types: patterns.listBuiltins(),
 				filters: patterns.listFilters()
 			};
@@ -339,6 +343,42 @@ const createEngine = (options) => {
 			const def = core.sources.add(Object.assign({}, input, { scope, origin: viaTool ? "tool" : "cli" }), { viaTool });
 			definitionsChanged("source", def.name, context);
 			return { source: def.name, type: def.type, persisted: viaTool };
+		},
+
+		/**
+		 * Change some options of an existing source and restart it with them.
+		 * A null value removes an option (e.g. demux: null). A paused source
+		 * stays paused; its origin and scope are kept.
+		 * @param {{ name: string }} input the name plus the options to change
+		 */
+		updateSource: (input, context) => {
+			const entry = core.sources.get(input.name);
+
+			if (!entry) {
+				throw new Error("No source named " + input.name);
+			}
+
+			const before = entry.def;
+			const merged = Object.assign({}, before);
+			const changed = Object.keys(input).filter((key) => {
+				return key !== "name" && key !== "origin" && key !== "scope";
+			});
+
+			changed.forEach((key) => {
+				if (input[key] === null) {
+					delete merged[key];
+				} else {
+					merged[key] = input[key];
+				}
+			});
+
+			// Only a new command (or a switch to command) counts as adding one under --no-commands.
+			const newCommand = merged.type === "command" && (merged.command !== before.command || before.type !== "command");
+			const viaTool = (!context || context.origin !== "cli") && newCommand;
+			const paused = entry.state === "paused";
+			const def = core.sources.add(merged, { viaTool, paused });
+			definitionsChanged("source", def.name, context);
+			return { updated: def.name, changed, state: paused ? "paused" : "restarted" };
 		},
 
 		removeSource: (name, context) => {

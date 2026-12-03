@@ -122,8 +122,13 @@ When `hostport` is a template parser, this match yields fields `ts`, `level`,
 ### 4.2 Filters (converter pipeline)
 
 `lower`, `upper`, `trim`, `int`, `float`, `ms`, `s` (duration unit change),
-`map(a=x,b=y)`, `default(v)`, `truncate(n)`.
+`map(a=x,b=y)`, `default(v)`, `truncate(n)`, `dash`.
 Example: `{status:int}` vs `{status:word|int}`.
+
+`dash` also accepts a lone `-`, the way access logs write "no value"
+(`{size:int|dash}`). It widens the capture's regex, and for `-` the field is
+left out of the event (so it does not count as present). It works on
+single-value types and inline regexes, not on template parsers.
 
 ### 4.3 Custom parsers
 
@@ -137,6 +142,17 @@ Example: `{status:int}` vs `{status:word|int}`.
 
 Parsers can reference other parsers. Cycles are rejected. Template parsers are
 inlined into the parent regex with prefixed capture names.
+
+Built-in template parsers (a user parser with the same name takes precedence):
+
+| Parser | Fields |
+|---|---|
+| `access_common` | `client ident user [time] "method path?query protocol" status size`, with `status` and `size` as `int\|dash` |
+| `access_combined` | `access_common` + `referer ua` (quoted) |
+
+When every example of an unclassified cluster matches one of them, its
+`suggested_template` is `^{...access_combined}` (or `access_common`) instead
+of a masked template.
 
 ### 4.4 Reusable heads (spread)
 
@@ -422,7 +438,10 @@ All queries take `q`/`where`, `classifier` (glob) and a time range
 
 * **search_events**: classifier (prefix match allowed, `http` includes
   `http.admin`), `where`, `since`/`until` (ISO or relative `-15m`), `limit`,
-  `fields` projection, `order`.
+  `fields` projection, `order`. With `fields`, only those are returned
+  (labels as `$labels.x`), so nothing appears twice. `format: "table"` returns
+  `{ columns, rows }` instead of event objects: `t` plus the requested fields,
+  or without a list `t`, `classifier`, `$source` and every field on the page.
 * **histogram**: classifier + field. String fields return top values with
   counts. Numeric fields return stats plus buckets (`buckets: n` equal width,
   or explicit `bounds: [...]`). Optional `group_by` adds a histogram per value
@@ -439,7 +458,8 @@ All queries take `q`/`where`, `classifier` (glob) and a time range
 * **field_summary** (Kibana's field sidebar): for a result set, list every
   field with its type, its presence %, and either the top 5 values with %
   (strings) or min/max/avg/p50/p90 (numbers). It is computed from up to
-  `sample` (default 5000) matching events.
+  `sample` (default 5000) matching events. `fields` limits it to the named
+  fields.
 * **fields**: the field catalogue of a classifier subtree, i.e. name, type,
   where it comes from (head, parser, child) and presence. Used for
   autocomplete.
@@ -609,17 +629,17 @@ masked too.
 | `stats` | Section 7.3. |
 | `define_alarm` / `remove_alarm` / `list_alarms` | Section 8. `list_alarms` includes state and last firing. |
 | `alarm_history` | Recent firings. |
-| `add_source` / `remove_source` / `list_sources` / `start_source` / `restart_source` | Section 10. |
+| `add_source` / `update_source` / `remove_source` / `list_sources` / `start_source` / `restart_source` | Section 10. `update_source` merges the given options into the source (null removes one) and restarts it; a paused source stays paused. |
 | `ingest` | Push lines. |
 | `search_unclassified` | `q`/`where` search over raw buffered unclassified records (envelope fields included). |
 | `ignore_cluster` | Shortcut: turn a cluster's suggested template into an `ignore.<id>` classifier with `store: "count"`, which removes it from the queue (section 6). |
 | `set_notifications` | Mute, unmute, debounce timing. |
 | `set_redaction` | Ingest-time redaction builtins/patterns, with a `test` preview (section 10.2). |
 | `sequences` / `count` | Section 7.3. |
-| `wait` | Block until a new cluster, alarm, N records/events or a source failure (for clients without channel notifications). |
+| `wait` | Block until a new cluster, alarm, N records/events or a source failure (for clients without channel notifications). `timeout_s` is at most 110: MCP clients commonly cut a tool call off after about 120 s, so a longer watch is several calls. |
 | `fields` / `field_summary` / `heatmap` | Section 7.3. |
 | `define_visualization` / `define_dashboard` / `remove_view` / `list_views` | Saved charts and dashboards for the web UI (section 13.4). Returns a UI link. |
-| `web_ui` | Start the web UI on demand (if not started with `--http`) and return its URL. |
+| `web_ui` | Start the web UI on demand (if not started with `--http`) and return its URL and `mcp_url`. `open: true` also opens it in the browser of the machine the server runs on (stdio session only). |
 | `export_definitions` / `import_definitions` | Share classifier packs (JSON) between projects. |
 
 Every tool result is compact JSON text. Large lists are paginated with `limit`

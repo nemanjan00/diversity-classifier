@@ -7,6 +7,7 @@ const createEngine = require("../src/engine").createEngine;
 const createMcpServer = require("../src/mcp").createMcpServer;
 const createMcpHttp = require("../src/mcp/http").createMcpHttp;
 const createWeb = require("../src/web").createWeb;
+const openBrowser = require("../src/utils/browser").openBrowser;
 
 const DEFAULT_WEB_PORT = 7070;
 
@@ -82,7 +83,7 @@ const main = () => {
 		});
 	}
 
-	const server = createMcpServer(engine, { startWeb, log });
+	const server = createMcpServer(engine, { startWeb, openBrowser, log });
 	const transport = new StdioServerTransport();
 
 	process.stdin.on("end", shutdown);

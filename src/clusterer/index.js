@@ -15,7 +15,8 @@ const SPARK_MINUTES = 60;
  */
 
 /**
- * @param {{ bufferSize: number, maxClusters: number, examples: number }} options
+ * @param {{ bufferSize: number, maxClusters: number, examples: number,
+ *   recognise?: function(string[]): ?string }} options recognise suggests a known template (e.g. a built-in parser) for a cluster's examples
  */
 const createClusterer = (options) => {
 	const clusters = new Map();
@@ -215,7 +216,16 @@ const createClusterer = (options) => {
 				spark.push(cluster.spark.get(minute) || 0);
 			}
 
-			const suggested = suggestTemplate(cluster.shape, exampleTexts, { path: !!(cluster.residual && cluster.shape.indexOf("/") !== -1) });
+			let suggested = null;
+
+			if (!cluster.residual && options.recognise) {
+				suggested = options.recognise(exampleTexts);
+			}
+
+			if (!suggested) {
+				suggested = suggestTemplate(cluster.shape, exampleTexts, { path: !!(cluster.residual && cluster.shape.indexOf("/") !== -1) });
+			}
+
 
 			return {
 				id: cluster.id,

@@ -87,15 +87,21 @@ const createQueries = (parts) => {
 			const offset = a.cursor ? parseInt(a.cursor, 10) || 0 : 0;
 			const ordered = a.order === "asc" ? sel.events : sel.events.slice().reverse();
 			const page = ordered.slice(offset, offset + limit);
-
-			return {
+			const out = {
 				total: sel.events.length,
-				retained_since: retainedInfo(sel.names),
-				events: page.map((event) => {
-					return compute.project(event, a.fields);
-				}),
-				next_cursor: offset + limit < ordered.length ? String(offset + limit) : null
+				retained_since: retainedInfo(sel.names)
 			};
+
+			if (a.format === "table") {
+				out.table = compute.table(page, a.fields);
+			} else {
+				out.events = page.map((event) => {
+					return compute.project(event, a.fields);
+				});
+			}
+
+			out.next_cursor = offset + limit < ordered.length ? String(offset + limit) : null;
+			return out;
 		},
 
 		count: (args) => {
@@ -181,7 +187,7 @@ const createQueries = (parts) => {
 		fieldSummary: (args) => {
 			const a = args || {};
 			const sel = select(a);
-			return Object.assign({ matched: sel.events.length }, compute.fieldSummary(sel.events, { sample: a.sample, top: a.top }));
+			return Object.assign({ matched: sel.events.length }, compute.fieldSummary(sel.events, { sample: a.sample, top: a.top, fields: a.fields }));
 		},
 
 		/** Field catalogue (for autocomplete): declared fields + seen fields. */

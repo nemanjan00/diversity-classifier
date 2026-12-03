@@ -1,7 +1,8 @@
 /*
  * Tool table shared by MCP and the REST API (SPEC.md §11, §13.3).
  * Each tool: { name, description, inputSchema, mutates, handler(engine, args, ctx) }.
- * ctx: { origin: "mcp" | "ui", startWeb?: function(): Promise<string> }
+ * ctx: { origin: "mcp" | "ui", startWeb?: function(): Promise<string>,
+ *   openBrowser?: function(string): Promise<object> }
  */
 
 const str = (description) => {
@@ -57,6 +58,25 @@ const CLASSIFIER_PROPS = {
 	redact: { type: "array", items: { type: "string" }, description: "Fields whose values are masked as [REDACTED] in stored events and in the raw line (prefix match: 'auth' covers auth.*)" },
 	enabled: bool("Default true"),
 	scope: { type: "string", enum: ["project", "global"], description: "Which state file to persist to (default project; global = shared across projects)" }
+};
+
+/** Source options; a null demux/multiline removes it in update_source. */
+const SOURCE_PROPS = {
+	name: str("Source name"),
+	type: { type: "string", enum: ["command", "file", "tcp", "unix"] },
+	command: str("Shell command (type=command)"),
+	path: str("File path (file) or socket path (unix)"),
+	host: str("tcp bind host (default 127.0.0.1)"),
+	port: num("tcp port"),
+	from_start: bool("file: read from the beginning"),
+	restart: bool("command: restart on exit (default true)"),
+	labels: obj("Static labels added to every record"),
+	demux: { type: ["object", "null"], description: "{ regex, label, strip }: label names the capture group to split on" },
+	multiline: { type: ["object", "null"], description: "{ start } or { continue } regex" },
+	flush_ms: num("Multiline flush delay (default 250)"),
+	max_line: num("Truncate lines longer than this (default 16384)"),
+	strip_ansi: bool("Strip ANSI colors (default true)"),
+	scope: CLASSIFIER_PROPS.scope
 };
 
 const pick = (source, keys) => {
@@ -206,12 +226,13 @@ const TOOLS = [
 	},
 	{
 		name: "search_events",
-		description: "Search classified events (newest first) by classifier, q/where and time. Retained events only; see retained_since.",
+		description: "Search classified events (newest first) by classifier, q/where and time. Retained events only; see retained_since. With fields, only those are returned (labels via '$labels.x'). format=table returns { columns, rows }, one row per event: the cheapest way to read many events.",
 		inputSchema: schema(Object.assign({}, FILTER_PROPS, {
 			limit: num("Default 50, max 1000"),
 			cursor: str("Pagination cursor"),
 			order: { type: "string", enum: ["desc", "asc"] },
-			fields: { type: "array", items: { type: "string" }, description: "Projection; include '$raw' for the raw line" }
+			fields: { type: "array", items: { type: "string" }, description: "Projection; include '$raw' for the raw line, '$labels.x' for a label" },
+			format: { type: "string", enum: ["events", "table"], description: "events (default) or table: { columns, rows }" }
 		})),
 		handler: (engine, args) => {
 			return engine.queries.search(args);
@@ -284,10 +305,11 @@ const TOOLS = [
 	},
 	{
 		name: "field_summary",
-		description: "Kibana-style field overview for a result set: every field with type, presence %, and top 5 values (strings) or stats (numbers).",
+		description: "Kibana-style field overview for a result set: every field (or only `fields`) with type, presence %, and top values (strings) or stats (numbers). For the top values of one field, histogram {field, q} is cheaper.",
 		inputSchema: schema(Object.assign({}, FILTER_PROPS, {
 			sample: num("Max events sampled (default 5000)"),
-			top: num("Top values per field (default 5)")
+			top: num("Top values per field (default 5)"),
+			fields: { type: "array", items: { type: "string" }, description: "Only these fields, e.g. ['ua', '$labels.task']" }
 		})),
 		handler: (engine, args) => {
 			return engine.queries.fieldSummary(args);
@@ -351,25 +373,18 @@ const TOOLS = [
 		name: "add_source",
 		description: "Start reading a stream. type=command runs `sh -c` (stdout+stderr), e.g. 'ssh prod-1 journalctl -fu api -o short-iso', 'kubectl logs -f -l app=api --prefix', 'ssh host docker service logs svc -f -t --tail=0 2>&1' (demux the 'svc.1.taskid@node |' prefix per task); restarts with backoff. type=file tails -F a path. tcp/unix listen for lines. labels tag every record ($labels.x). demux splits one stream into many: { regex: '^\\\\[(?<pod>[^\\\\]]+)\\\\] ', label: 'pod', strip: true }. multiline joins stack traces: { start: '^\\\\d{4}-' } or { continue: '^\\\\s' }. Persisted (command sources resume paused next run).",
 		mutates: true,
-		inputSchema: schema({
-			name: str("Source name"),
-			type: { type: "string", enum: ["command", "file", "tcp", "unix"] },
-			command: str("Shell command (type=command)"),
-			path: str("File path (file) or socket path (unix)"),
-			host: str("tcp bind host (default 127.0.0.1)"),
-			port: num("tcp port"),
-			from_start: bool("file: read from the beginning"),
-			restart: bool("command: restart on exit (default true)"),
-			labels: obj("Static labels added to every record"),
-			demux: obj("{ regex, label, strip }"),
-			multiline: obj("{ start } or { continue } regex"),
-			flush_ms: num("Multiline flush delay (default 250)"),
-			max_line: num("Truncate lines longer than this (default 16384)"),
-			strip_ansi: bool("Strip ANSI colors (default true)"),
-			scope: CLASSIFIER_PROPS.scope
-		}, ["name", "type"]),
+		inputSchema: schema(SOURCE_PROPS, ["name", "type"]),
 		handler: (engine, args, ctx) => {
 			return engine.addSource(args, ctx);
+		}
+	},
+	{
+		name: "update_source",
+		description: "Change options of an existing source (command, demux, multiline, labels, ...) and restart it with them; omitted options are kept, null removes one (demux: null). Counters restart; events already stored keep their labels. A paused source stays paused.",
+		mutates: true,
+		inputSchema: schema(Object.assign({}, SOURCE_PROPS, { name: str("Source to change") }), ["name"]),
+		handler: (engine, args, ctx) => {
+			return engine.updateSource(args, ctx);
 		}
 	},
 	{
@@ -414,7 +429,7 @@ const TOOLS = [
 			"for": { type: "string", enum: ["any", "records", "event", "new_cluster", "alarm"] },
 			count: num("How many (default 1)"),
 			classifier: str("For for=event: only count this classifier (or its descendants)"),
-			timeout_s: num("Give up after this many seconds (default 60, max 600)")
+			timeout_s: num("Give up after this many seconds (default 60, max 110: clients cut longer calls off; on timeout just call wait again)")
 		}),
 		handler: (engine, args) => {
 			return engine.wait(args);
@@ -541,15 +556,30 @@ const TOOLS = [
 	},
 	{
 		name: "web_ui",
-		description: "Start (if needed) the web UI for the human, a Kibana-like explorer of classifiers, events, histograms and dashboards, and return its URL (the real port when it fell back to a free one) plus mcp_url, where other MCP clients can connect to this same instance over HTTP.",
-		inputSchema: schema({ port: num("Port (default 7070, 0 = any free port)") }),
+		description: "Start (if needed) the web UI for the human, a Kibana-like explorer of classifiers, events, histograms and dashboards, and return its URL (the real port when it fell back to a free one) plus mcp_url, where other MCP clients can connect to this same instance over HTTP. open=true also opens it in the browser of the machine this server runs on (stdio sessions only; does nothing useful over SSH or in a container).",
+		inputSchema: schema({
+			port: num("Port (default 7070, 0 = any free port)"),
+			open: bool("Also open it in the local browser")
+		}),
 		handler: (_engine, args, ctx) => {
 			if (!ctx.startWeb) {
 				throw new Error("Web UI is not available in this context");
 			}
 
 			return ctx.startWeb(args.port).then((url) => {
-				return { url, mcp_url: url.replace(/\/(#.*)?$/, "/mcp") };
+				const out = { url, mcp_url: url.replace(/\/(#.*)?$/, "/mcp") };
+
+				if (!args.open) {
+					return out;
+				}
+
+				if (!ctx.openBrowser) {
+					return Object.assign(out, { opened: false, reason: "open is only available to the stdio session" });
+				}
+
+				return ctx.openBrowser(url).then((result) => {
+					return Object.assign(out, result);
+				});
 			});
 		}
 	}

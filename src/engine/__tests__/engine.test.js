@@ -514,4 +514,65 @@ describe("hand-edited state files", () => {
 		expect(fs.readFileSync(file, "utf8")).toBe("{ not json");
 		engine.stop();
 	});
+
+});
+
+describe("engine: queries and sources", () => {
+	let engine = null;
+
+	beforeEach(() => {
+		engine = makeEngine(tmpDir());
+	});
+
+	afterEach(() => {
+		engine.stop();
+	});
+
+	test("suggests a built-in parser for access log clusters", () => {
+		engine.ingestLines([
+			"10.0.0.1 - - [03/Dec/2026:14:02:11 +0000] \"GET /a HTTP/1.1\" 200 5 \"-\" \"curl/8\"",
+			"10.0.0.2 - - [03/Dec/2026:14:02:12 +0000] \"GET /b HTTP/1.1\" 404 7 \"-\" \"curl/8\""
+		], "web");
+
+		const cluster = engine.getUnclassified({}).clusters[0];
+		expect(cluster.suggested_template).toBe("^{...access_combined}");
+		expect(engine.listParsers().builtin_parsers.length).toBe(2);
+	});
+
+	test("field_summary fields, search projection without repeats, and table format", () => {
+		withHead(engine);
+		engine.defineClassifier({ name: "app.req", parent: "app", template: "GET {path:path} {status:int} took={took:duration}" });
+		engine.ingestLines(LINES, "app", { task: "1" });
+
+		const summary = engine.queries.fieldSummary({ classifier: "app.req", fields: ["status", "$labels.task"] });
+		expect(summary.fields.map((f) => {
+			return f.field;
+		})).toEqual(["$labels.task", "status"]);
+
+		const projected = engine.queries.search({ classifier: "app.req", limit: 1, fields: ["status", "$labels.task"] }).events[0];
+		expect(projected.labels).toBeUndefined();
+		expect(projected.fields).toEqual({ status: 200, "$labels.task": "1" });
+
+		const table = engine.queries.search({ classifier: "app.req", limit: 2, fields: ["status", "path"], format: "table" });
+		expect(table.events).toBeUndefined();
+		expect(table.table.columns).toEqual(["t", "status", "path"]);
+		expect(table.table.rows.length).toBe(2);
+		expect(table.table.rows[0].slice(1)).toEqual([200, "/api/items/59"]);
+
+		const wide = engine.queries.search({ classifier: "app.req", limit: 1, format: "table" }).table;
+		expect(wide.columns.slice(0, 3)).toEqual(["t", "classifier", "$source"]);
+		expect(wide.columns).toContain("$labels.task");
+	});
+
+	test("update_source changes options, keeps the rest, and null removes one", () => {
+		engine.addSource({ name: "s", type: "tcp", port: 0, labels: { env: "a" }, demux: { regex: "^\\[(?<pod>[^\\]]+)\\] ", label: "pod" } });
+		const result = engine.updateSource({ name: "s", demux: null, labels: { env: "b" } });
+		expect(result.changed.sort()).toEqual(["demux", "labels"]);
+
+		const def = engine.listSources().sources.find((entry) => {
+			return entry.name === "s";
+		});
+		expect(def).toBeDefined();
+		expect(engine.updateSource.bind(null, { name: "missing" })).toThrow(/No source/);
+	});
 });

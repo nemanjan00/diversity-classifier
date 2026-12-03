@@ -8,6 +8,21 @@ const FIELD_NAME_RE = /[A-Za-z_$@][\w.$@-]*/y;
 const MAX_FLATTEN_DEPTH = 4;
 
 /*
+ * Built-in template parsers. A user parser with the same name takes
+ * precedence. Order matters for recognise(): most specific first.
+ */
+const BUILTIN_PARSERS = {
+	access_combined: {
+		description: "Web access log, combined format (nginx/Apache default): access_common + \"referer\" \"user agent\"",
+		template: "{...access_common} {referer:quoted} {ua:quoted}"
+	},
+	access_common: {
+		description: "Web access log, common format: client ident user [time] \"method path?query protocol\" status size (- leaves status/size out)",
+		template: "{client:word} {ident:word} {user:word} [{time:timestamp}] \"{method:word} {path:pathname}{query?:/\\?[^\\s\"]*/} {protocol:word}\" {status:int|dash} {size:int|dash}"
+	}
+};
+
+/*
  * Template language (SPEC.md §4):
  *
  *   {name:type}  {name:type(args)}  {name:type|filter|filter(args)}
@@ -394,6 +409,29 @@ const flatten = (prefix, value, out, depth) => {
 	return out;
 };
 
+/** Pull the `dash` filter out of a token's filter list. */
+const splitDash = (specs) => {
+	const list = specs || [];
+
+	return {
+		dash: list.some((spec) => {
+			return spec.name === "dash";
+		}),
+		filters: list.filter((spec) => {
+			return spec.name !== "dash";
+		})
+	};
+};
+
+/** A capture body that also accepts a lone "-". */
+const withDash = (source, dash) => {
+	if (!dash) {
+		return source;
+	}
+
+	return "(?:" + source + ")|-";
+};
+
 const inferType = (value) => {
 	if (typeof value === "number") {
 		return "number";
@@ -411,10 +449,15 @@ const inferType = (value) => {
  */
 const createPatterns = () => {
 	const parsers = new Map();
+	const recognisers = {};
 
 	const resolveType = (name) => {
 		if (parsers.has(name)) {
 			return { kind: "parser", def: parsers.get(name) };
+		}
+
+		if (Object.prototype.hasOwnProperty.call(BUILTIN_PARSERS, name)) {
+			return { kind: "parser", def: Object.assign({ name, builtin: true }, BUILTIN_PARSERS[name]) };
 		}
 
 		if (Object.prototype.hasOwnProperty.call(builtins, name)) {
@@ -538,22 +581,25 @@ const createPatterns = () => {
 					throw templateError("Invalid regex in {" + token.name + "}: " + e.message, template, token.pos);
 				}
 
+				const dashed = splitDash(token.filters);
 				const group = "g" + (ctx.counter++);
 				const flagsNote = token.inlineRegex.flags.indexOf("i") !== -1 ? "(?i:" : "(?:";
 				const inner = token.inlineRegex.flags.indexOf("i") !== -1 ? flagsNote + token.inlineRegex.source + ")" : token.inlineRegex.source;
 				const keep = token.name !== "_";
-				const src = keep ? "(?<" + group + ">" + inner + ")" : "(?:" + inner + ")";
+				const body = withDash(inner, dashed.dash);
+				const src = keep ? "(?<" + group + ">" + body + ")" : "(?:" + body + ")";
 
 				if (keep) {
 					ctx.captures.push({
 						group,
 						name: prefix + token.name,
-						type: filterTypeOverride(token.filters) || "string",
+						type: filterTypeOverride(dashed.filters) || "string",
 						convert: (text) => {
 							return text;
 						},
-						filters: buildFilterChain(token.filters, template),
-						object: false
+						filters: buildFilterChain(dashed.filters, template),
+						object: false,
+						dash: dashed.dash
 					});
 				}
 
@@ -572,6 +618,10 @@ const createPatterns = () => {
 			}
 
 			if (resolved.kind === "parser" && resolved.def.template) {
+				if (splitDash(token.filters).dash) {
+					throw templateError("|dash works on single-value types, not on the template parser " + token.typeName, template, token.pos);
+				}
+
 				if (ctx.stack.indexOf(token.typeName) !== -1) {
 					throw templateError("Parser cycle: " + ctx.stack.concat([token.typeName]).join(" → "), template, token.pos);
 				}
@@ -634,7 +684,8 @@ const createPatterns = () => {
 				type = filterTypeOverride(resolved.def.convertChain || []) || "string";
 			}
 
-			type = filterTypeOverride(token.filters) || type;
+			const dashed = splitDash(token.filters);
+			type = filterTypeOverride(dashed.filters) || type;
 
 			if (token.typeName === "rest") {
 				// Whitespace right before a trailing `rest` matches exactly as written,
@@ -663,16 +714,18 @@ const createPatterns = () => {
 
 			const keep = token.name !== "_";
 			const group = "g" + (ctx.counter++);
-			const src = keep ? "(?<" + group + ">" + regexSource + ")" : "(?:" + regexSource + ")";
+			const body = withDash(regexSource, dashed.dash);
+			const src = keep ? "(?<" + group + ">" + body + ")" : "(?:" + body + ")";
 
 			ctx.captures.push({
 				group,
 				name: prefix + token.name,
 				type,
 				convert,
-				filters: buildFilterChain(token.filters, template),
+				filters: buildFilterChain(dashed.filters, template),
 				object,
-				keep
+				keep,
+				dash: dashed.dash
 			});
 
 			pushPiece({ src: wrapOptional(src) }, "{" + token.name + ":" + token.typeName + "}");
@@ -792,6 +845,11 @@ const createPatterns = () => {
 				const raw = groups[capture.group];
 
 				if (raw === undefined || capture.keep === false) {
+					return true;
+				}
+
+				if (capture.dash && raw === "-") {
+					// "-" is how access logs write "no value": leave the field out.
 					return true;
 				}
 
@@ -994,6 +1052,41 @@ const createPatterns = () => {
 
 		listFilters: () => {
 			return Object.keys(builtinFilters);
+		},
+
+		listBuiltinParsers: () => {
+			return Object.keys(BUILTIN_PARSERS).map((name) => {
+				return { name, builtin: true, template: BUILTIN_PARSERS[name].template, description: BUILTIN_PARSERS[name].description };
+			});
+		},
+
+		/**
+		 * The template of the most specific built-in parser that matches every
+		 * text, or null. Used to suggest {...access_combined} instead of a
+		 * generic masked template.
+		 */
+		recognise: (texts) => {
+			if (!texts.length) {
+				return null;
+			}
+
+			const name = Object.keys(BUILTIN_PARSERS).find((candidate) => {
+				if (parsers.has(candidate)) {
+					return false;
+				}
+
+				const matcher = recognisers[candidate] || compile("^{..." + candidate + "}");
+				recognisers[candidate] = matcher;
+				return texts.every((text) => {
+					return !!matcher.match(text);
+				});
+			});
+
+			if (!name) {
+				return null;
+			}
+
+			return "^{..." + name + "}";
 		},
 
 		/** Names of user parsers that (transitively) reference `name`. */

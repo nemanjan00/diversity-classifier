@@ -1,7 +1,8 @@
 const DIGEST_TOP = 10;
 const DIGEST_SHAPE_MAX = 160;
 const WAIT_DEFAULT_S = 60;
-const WAIT_MAX_S = 600;
+// MCP clients commonly give up on a tool call after about 120 s.
+const WAIT_MAX_S = 110;
 
 /*
  * `wait` (SPEC.md §11): block until something worth looking at happens.

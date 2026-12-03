@@ -168,4 +168,52 @@ describe("query strings and routes", () => {
 		expect(compiled.match("GET /api/products/42 200").fields).toEqual({ method: "GET", path: "/api/products/42", status: 200 });
 		expect(patterns.compile("params {p:qs}").match("params a=1&b=%E0%A4%A").fields).toEqual({ "p.a": 1, "p.b": "%E0%A4%A" });
 	});
+
+	test("|dash accepts '-' and leaves the field out", () => {
+		const patterns = setup();
+		const compiled = patterns.compile("status {status:int|dash} size {size:bytes|dash}");
+
+		expect(compiled.match("status - size 2KB").fields).toEqual({ size: 2000 });
+		expect(compiled.match("status 404 size -").fields).toEqual({ status: 404 });
+		expect(compiled.fieldTypes.status).toBe("int");
+		expect(() => {
+			patterns.compile("{x:head|dash}");
+		}).toThrow(/single-value/);
+	});
+
+	test("built-in access log parsers, and recognising them", () => {
+		const patterns = setup();
+		const combined = "::ffff:10.0.0.7 - - [03/Dec/2026:14:02:11 +0000] \"POST /auth/token?code=abc HTTP/1.1\" 200 512 \"-\" \"Mozilla/5.0 Chrome/156.0\"";
+		const common = "10.0.0.8 - bob [03/Dec/2026:14:02:12 +0000] \"GET /follow/12/send HTTP/1.1\" - -";
+
+		expect(patterns.compile("{...access_combined}").match(combined).fields).toEqual({
+			client: "::ffff:10.0.0.7",
+			ident: "-",
+			user: "-",
+			time: Date.parse("2026-12-03T14:02:11Z"),
+			method: "POST",
+			path: "/auth/token",
+			query: "?code=abc",
+			protocol: "HTTP/1.1",
+			status: 200,
+			size: 512,
+			referer: "-",
+			ua: "Mozilla/5.0 Chrome/156.0"
+		});
+		expect(patterns.compile("{a:access_common}").match(common).fields).toEqual({
+			"a.client": "10.0.0.8",
+			"a.ident": "-",
+			"a.user": "bob",
+			"a.time": Date.parse("2026-12-03T14:02:12Z"),
+			"a.method": "GET",
+			"a.path": "/follow/12/send",
+			"a.protocol": "HTTP/1.1"
+		});
+		expect(patterns.recognise([combined])).toBe("^{...access_combined}");
+		expect(patterns.recognise([combined, common])).toBe("^{...access_common}");
+		expect(patterns.recognise(["hello world"])).toBe(null);
+		expect(patterns.listBuiltinParsers().map((def) => {
+			return def.name;
+		})).toEqual(["access_combined", "access_common"]);
+	});
 });

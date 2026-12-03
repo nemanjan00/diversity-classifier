@@ -87,6 +87,15 @@ const filters = {
 			return value;
 		};
 	},
+	/**
+	 * {size:int|dash}: also accept "-" and leave the field out for it. The
+	 * template compiler widens the regex; as a step it does nothing.
+	 */
+	dash: () => {
+		return (value) => {
+			return value;
+		};
+	},
 	truncate: (args) => {
 		const n = parseInt(args[0], 10);
 

@@ -16,7 +16,7 @@ Loop:
 2. get_unclassified → biggest clusters first. Each has a suggested_template.
 3. If lines share a head (timestamp, level, logger), define_parser {name:"head", template:"^{ts:timestamp} {level:level} ..."} and an envelope classifier {template:"{...head} {msg:rest}", envelope:true}; then classify bodies as children (parent: envelope).
 4. test_classifier with a refined template (rename fields, fix types: duration→ms, bytes, int...). Read near_misses.failed_at to fix templates. Then define_classifier; it absorbs matching queued records immediately. Use store:"count" or ignore_cluster for pure noise.
-5. Ask questions with search_events / histogram / timeseries / field_summary (q like 'status >= 500 and took > 2s').
+5. Ask questions with search_events / histogram / timeseries / field_summary (q like 'status >= 500 and took > 2s'). Cheapest: histogram {field} for top values, search_events with fields + format:"table", field_summary with fields.
 6. define_alarm for what matters (rate, threshold, new_value, absence, sequence, source_silent).
 7. Then stop polling: with channels enabled, digests of new unclassified clusters and alarm firings are pushed to you. Without channels, call wait {for:"any"} — it returns as soon as a new cluster, alarm or source failure happens.
 Everything you define persists for the next run. web_ui gives the human a Kibana-like explorer; define_dashboard builds them a view.
@@ -39,7 +39,7 @@ Where you can get hurt (tread carefully):
  * it detaches its engine listeners and notification sink.
  * @param {object} engine
  * @param {{ startWeb?: function(number=): Promise<string>, log?: function(string): void,
- *   readOnly?: boolean, queueBeforeInit?: boolean }} options
+ *   readOnly?: boolean, queueBeforeInit?: boolean, openBrowser?: function(string): Promise<object> }} options
  *   queueBeforeInit (default true) replays notes from before the handshake; a
  *   client joining a running instance over HTTP does not want that backlog.
  */
@@ -58,7 +58,7 @@ const createMcpServer = (engine, options) => {
 		}
 	);
 	const state = { ready: false, closed: false, queue: [], subscriptions: new Set(), detach: [] };
-	const ctx = { origin: "mcp", startWeb: opts.startWeb, readOnly: !!opts.readOnly };
+	const ctx = { origin: "mcp", startWeb: opts.startWeb, readOnly: !!opts.readOnly, openBrowser: opts.openBrowser };
 	const queueBeforeInit = opts.queueBeforeInit !== false;
 
 	const listen = (name, handler) => {

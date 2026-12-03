@@ -476,13 +476,19 @@ const heatmap = (events, field, options) => {
 };
 
 /** Kibana-style field sidebar: every field, its type, presence and top values / stats. */
+/**
+ * @param {Array} events
+ * @param {{ sample?: number, top?: number, fields?: string[] }} options
+ *   fields limits the summary to these names (same names as getField)
+ */
 const fieldSummary = (events, options) => {
 	const opts = options || {};
 	const sample = events.slice(-(opts.sample || 5000));
 	const fields = new Map();
+	const only = opts.fields && opts.fields.length ? new Set(opts.fields) : null;
 
 	const visit = (name, value) => {
-		if (value === undefined || value === null) {
+		if (value === undefined || value === null || (only && !only.has(name))) {
 			return;
 		}
 
@@ -530,6 +536,10 @@ const fieldSummary = (events, options) => {
 	};
 };
 
+/**
+ * One event as search output. With a field list only those fields are
+ * returned (labels too: ask for $labels.x), so nothing is repeated.
+ */
 const project = (event, fields) => {
 	const out = {
 		id: event.id,
@@ -537,12 +547,13 @@ const project = (event, fields) => {
 		classifier: event.classifier,
 		source: event.source
 	};
+	const projected = !!(fields && fields.length);
 
-	if (event.labels && Object.keys(event.labels).length) {
+	if (!projected && event.labels && Object.keys(event.labels).length) {
 		out.labels = event.labels;
 	}
 
-	if (fields && fields.length) {
+	if (projected) {
 		out.fields = {};
 		fields.forEach((field) => {
 			const value = getField(event, field);
@@ -562,8 +573,50 @@ const project = (event, fields) => {
 	return out;
 };
 
+/**
+ * Events as one header row plus one row per event: t, then the given fields,
+ * or (without a list) classifier, $source and every field seen on the page.
+ * Missing values are null.
+ */
+const table = (events, fields) => {
+	let columns = null;
+
+	if (fields && fields.length) {
+		columns = ["t"].concat(fields);
+	} else {
+		const seen = new Set();
+		events.forEach((event) => {
+			Object.keys(event.fields).forEach((name) => {
+				seen.add(name);
+			});
+			Object.keys(event.labels || {}).forEach((label) => {
+				seen.add("$labels." + label);
+			});
+		});
+		columns = ["t", "classifier", "$source"].concat(Array.from(seen));
+	}
+
+	const rows = events.map((event) => {
+		return columns.map((column) => {
+			if (column === "t") {
+				return new Date(event.t).toISOString();
+			}
+
+			if (column === "classifier") {
+				return event.classifier;
+			}
+
+			const value = getField(event, column);
+			return value === undefined ? null : value;
+		});
+	});
+
+	return { columns, rows };
+};
+
 module.exports = {
 	getField,
+	table,
 	groupKey,
 	histogram,
 	timeseries,

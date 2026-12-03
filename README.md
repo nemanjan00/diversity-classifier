@@ -151,12 +151,18 @@ starts with the same definitions.
 {name?:type}                optional                  {name:/regex/flags}   inline regex
 {_:type}  {*}               match, don't keep         {...parser}           spread a parser's fields
 {{ }}                       literal braces            whitespace runs match \s+, ^ and $ anchor
+{name:int|dash}             also accept "-"           the field is left out for "-" (access logs)
 ```
 
 **Built-in types:** `word text rest int float number hex bool uuid ip ipv4 ipv6 host port email url path pathname qs iso8601 timestamp duration bytes level quoted json kv enum regex`.
 `duration` → ms, `bytes` → bytes, `timestamp` handles ISO, syslog, CLF and epoch
 → epoch ms, and `level` normalises `WARNING`/`W`/`warn` → `warn`. `json` and `kv`
 flatten into `name.key` fields.
+
+**Web access logs** have built-in parsers: `{...access_combined}` (the
+nginx/Apache default) and `{...access_common}` give `client`, `user`, `time`,
+`method`, `path`, `query`, `protocol`, `status`, `size`, and for combined also
+`referer` and `ua`. Unclassified access-log clusters suggest them directly.
 
 **Custom parsers** are either a regex with converters, or a template, which
 gives you composition: `{ "name": "hostport", "template": "{host:host}:{port:port}" }`
