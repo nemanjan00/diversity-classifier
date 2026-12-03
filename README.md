@@ -83,9 +83,19 @@ so the agent reacts without polling. Enable it for this server with:
 claude --dangerously-load-development-channels server:logs
 ```
 
-Without channels everything still works. Notifications also go out as
-standard MCP log messages, and the agent can poll `stats` and
+`server:logs` must match the name you gave in `claude mcp add`.
+
+Without channels everything still works, but nothing is pushed into the
+conversation. Notifications also go out as standard MCP log messages, but
+Claude Code only writes those to its debug log, so the model never sees them.
+An idle agent is not woken. It finds out about alarms and new clusters only
+when it calls `wait` (blocks until something happens) or polls `stats` and
 `get_unclassified`.
+
+`--http 7070` only starts the web UI and REST API and has nothing to do with
+notifications. Each Claude session starts its own server. If the port is
+already taken (for example by a second session), the web UI falls back to a
+random free port, and `web_ui` returns the actual URL.
 
 ## How the agent works with it
 
