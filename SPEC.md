@@ -545,7 +545,9 @@ so multiline records from different streams never interleave.
     "demux": { "regex": "^\\[(?<pod>[^\\]]+)\\]\\s", "label": "pod", "strip": true } }
   ```
   The captured value becomes a label, so each sub-stream gets its own multiline
-  assembly. `strip` removes the prefix before classification, so one
+  assembly. The value is the group named after `label`, else the only named
+  group, else group 1. A regex with several named groups and none called
+  `label` is refused. `strip` removes the prefix before classification, so one
   classifier works for every pod.
 * **Scoping**: classifiers and alarms take an optional `sources` list (names,
   or `name:*` glob). By default they apply to all streams. The same template

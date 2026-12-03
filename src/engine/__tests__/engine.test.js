@@ -317,6 +317,9 @@ describe("envelope multiline, redaction, sequences", () => {
 
 		const preview = engine.setRedaction({ patterns: ["acct-\\d+"], test: "id acct-123" });
 		expect(preview.test).toBe("id [REDACTED]");
+
+		const paths = engine.setRedaction({ patterns: [], test: "POST /auth/token HTTP/1.1 then Authorization: Token abcdefghijkl" });
+		expect(paths.test).toBe("POST /auth/token HTTP/1.1 then Authorization: Token [REDACTED]");
 	});
 
 	test("sequences measure per-key gaps", () => {

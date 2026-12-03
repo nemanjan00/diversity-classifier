@@ -8,8 +8,8 @@ const MASK = "[REDACTED]";
 
 const BUILTINS = {
 	bearer: {
-		description: "Bearer/Token credentials (Authorization headers, curl -H)",
-		re: /(\b(?:Bearer|Token)\s+)[A-Za-z0-9._~+/=-]{8,}/gi,
+		description: "Bearer credentials, and Token credentials in an Authorization header",
+		re: /(\b(?:Bearer|Authorization\s*:\s*Token)\s+)[A-Za-z0-9._~+/=-]{8,}/gi,
 		replace: "$1" + MASK
 	},
 	basic_auth: {

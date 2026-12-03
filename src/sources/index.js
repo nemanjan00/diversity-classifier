@@ -20,6 +20,38 @@ const STDERR_TAIL = 2000;
  * label) has its own line assembler so multiline records never interleave.
  */
 
+/** Named capture groups of a regex source, in order. */
+const groupNames = (source) => {
+	const m = new RegExp("(?:" + source + ")|").exec("");
+	return m.groups ? Object.keys(m.groups) : [];
+};
+
+/**
+ * The demux value of a match: the group named after the label, else the only
+ * named group, else group 1, else the whole match.
+ */
+const demuxValue = (m, label) => {
+	if (m.groups && m.groups[label] !== undefined) {
+		return m.groups[label];
+	}
+
+	if (m.groups) {
+		const named = Object.values(m.groups).filter((value) => {
+			return value !== undefined;
+		});
+
+		if (named.length) {
+			return named[0];
+		}
+	}
+
+	if (m[1] !== undefined) {
+		return m[1];
+	}
+
+	return m[0];
+};
+
 const normalise = (def) => {
 	if (!def || !NAME_RE.test(def.name || "")) {
 		throw new Error("Source name must match " + NAME_RE);
@@ -58,7 +90,12 @@ const normalise = (def) => {
 			throw new Error("demux needs a regex with one capture group (named or not)");
 		}
 
-		new RegExp(def.demux.regex);
+		const names = groupNames(def.demux.regex);
+		const label = def.demux.label || "stream";
+
+		if (names.length > 1 && names.indexOf(label) === -1) {
+			throw new Error("demux regex has several named groups (" + names.join(", ") + "); name the one to split on '" + label + "' or set label to it");
+		}
 	}
 
 	return {
@@ -185,7 +222,7 @@ const createSources = (options) => {
 				return;
 			}
 
-			const value = m.groups ? Object.values(m.groups)[0] : (m[1] !== undefined ? m[1] : m[0]);
+			const value = demuxValue(m, def.demux.label);
 			const rest = def.demux.strip ? line.slice(0, m.index) + line.slice(m.index + m[0].length) : line;
 			assemblerFor(String(value)).push(rest);
 		};

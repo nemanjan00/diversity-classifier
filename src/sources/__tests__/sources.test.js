@@ -76,6 +76,33 @@ describe("sources", () => {
 		});
 	});
 
+	test("demux takes the group named by label, and refuses an ambiguous regex", () => {
+		const s = setup();
+		s.sources.add({
+			name: "svc",
+			type: "command",
+			command: "printf '2026-01-01T00:00:00Z svc.3 | hello\\n'",
+			restart: false,
+			demux: { regex: "^(?<ts>\\S+) svc\\.(?<task>\\d+) \\| ", label: "task", strip: false }
+		});
+
+		expect(() => {
+			s.sources.add({
+				name: "bad",
+				type: "command",
+				command: "true",
+				demux: { regex: "^(?<ts>\\S+) svc\\.(?<n>\\d+) ", label: "task" }
+			});
+		}).toThrow(/several named groups/);
+
+		return waitFor(() => {
+			return s.records.length === 1;
+		}).then(() => {
+			expect(s.records[0].labels).toEqual({ task: "3" });
+			s.sources.stopAll();
+		});
+	});
+
 	test("file source tails appended lines", () => {
 		const s = setup();
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-src-"));
