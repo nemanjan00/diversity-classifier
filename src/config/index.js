@@ -23,13 +23,15 @@ const DEFAULTS = {
 	READ_ONLY: false,
 	NO_COMMANDS: false,
 	NO_GLOBAL: false,
-	RESUME_SOURCES: false
+	RESUME_SOURCES: false,
+	NO_STDIO: false
 };
 
 const NUMERIC = ["EVENTS_PER_CLASSIFIER", "EVENTS_TOTAL", "UNCLASSIFIED_BUFFER", "MAX_CLUSTERS", "CLUSTER_EXAMPLES",
 	"TOPK_VALUES", "DIGEST_QUIET_MS", "DIGEST_MAX_WAIT_MS", "DIGEST_GROWTH_FACTOR", "ALARM_HISTORY"];
-const BOOLEAN = ["READ_ONLY", "NO_COMMANDS", "NO_GLOBAL", "RESUME_SOURCES"];
+const BOOLEAN = ["READ_ONLY", "NO_COMMANDS", "NO_GLOBAL", "RESUME_SOURCES", "NO_STDIO"];
 const ENV_PREFIX = "DC_";
+const NO_STDIO_PORT = 7070;
 
 const USAGE = `diversity-classifier: MCP server for AI log watching
 
@@ -47,10 +49,12 @@ State:
   --global-state <path>      global state file (default $XDG_CONFIG_HOME/diversity-classifier/global.json)
   --no-global                do not load or write the global layer
 
-Web UI:
-  --http [host:]port         serve the web UI + REST API (default bind 127.0.0.1)
+Web UI and MCP over HTTP:
+  --http [host:]port         serve the web UI, REST API and MCP at /mcp (default bind 127.0.0.1)
   --token <secret>           bearer token (required for non-loopback binds)
-  --read-only                disable mutating endpoints in the web UI / REST API
+  --read-only                disable mutating tools for the web UI, REST API and /mcp clients
+  --no-stdio                 no stdio MCP: run until stopped and serve MCP only at /mcp
+                             (implies --http 7070 unless --http is given)
 
 Safety:
   --no-commands              forbid adding command sources through tools / UI
@@ -94,6 +98,7 @@ const resolve = (argv, env) => {
 			"read-only": { type: "boolean" },
 			"no-commands": { type: "boolean" },
 			"resume-sources": { type: "boolean" },
+			"no-stdio": { type: "boolean" },
 			help: { type: "boolean", short: "h" }
 		},
 		allowPositionals: false,
@@ -159,6 +164,14 @@ const resolve = (argv, env) => {
 
 	if (values["resume-sources"]) {
 		settings.RESUME_SOURCES = true;
+	}
+
+	if (values["no-stdio"]) {
+		settings.NO_STDIO = true;
+	}
+
+	if (settings.NO_STDIO && !settings.HTTP) {
+		settings.HTTP = String(NO_STDIO_PORT);
 	}
 
 	const named = (raw, fallbackPrefix, index) => {

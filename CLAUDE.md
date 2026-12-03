@@ -9,8 +9,9 @@ Repo: github.com/nemanjan00/diversity-classifier (public, MIT). npm package: `@n
 When writing JavaScript here, follow `/implement-js`. This project has two
 approved deviations:
 
-- **No forever / Procfile / herokuish / daemon mode.** This is a dev tool
-  started by the agent. The entrypoint is `node bin/mcp.js`. `mcp-watch` uses
+- **No forever / Procfile / herokuish.** This is a dev tool, usually started
+  by the agent over stdio (`--no-stdio` exists for a shared instance, but
+  supervising it is the user's job). The entrypoint is `node bin/mcp.js`. `mcp-watch` uses
   `nodemon -q`, because anything on stdout breaks the MCP protocol.
 - **Browser code** in `src/web/public/` is ES modules (qrp-shadcdn, no build).
   Server code is CommonJS.
@@ -24,9 +25,13 @@ approved deviations:
   events back through classification.
 - **Retro-absorbed records never fire alarms.** Only `ingest()` (live) calls
   `alarms.onEvent`/`onUnclassified`.
-- **One tool table** (`src/mcp/tools.js`) serves both MCP and REST
+- **One tool table** (`src/mcp/tools.js`) serves MCP (stdio and `/mcp`) and REST
   (`POST /api/<tool>`). Add tools there, not in the web server. `mutates: true`
   is what `--read-only` blocks.
+- **MCP over HTTP** (`src/mcp/http.js`): one `createMcpServer` per session over
+  the shared engine. Anything that attaches to the engine or notifier in
+  `createMcpServer` must be detached in `server.onclose`. `--no-stdio` skips
+  the stdio transport and runs until a signal.
 - **Persisted command sources load paused** (security: a cloned state file
   must not run commands). `--resume-sources` opts in.
 - **Templates compile to one regex.** Captures use generated group names

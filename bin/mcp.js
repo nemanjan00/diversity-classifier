@@ -5,6 +5,7 @@ const StdioServerTransport = require("@modelcontextprotocol/sdk/server/stdio.js"
 const config = require("../src/config");
 const createEngine = require("../src/engine").createEngine;
 const createMcpServer = require("../src/mcp").createMcpServer;
+const createMcpHttp = require("../src/mcp/http").createMcpHttp;
 const createWeb = require("../src/web").createWeb;
 
 const DEFAULT_WEB_PORT = 7070;
@@ -30,7 +31,14 @@ const main = () => {
 
 	const settings = resolved.settings;
 	const engine = createEngine({ settings, log });
-	const web = createWeb(engine, { settings, log });
+	const mcpHttp = createMcpHttp(engine, {
+		startWeb: (port) => {
+			return startWeb(port);
+		},
+		readOnly: settings.READ_ONLY,
+		log
+	});
+	const web = createWeb(engine, { settings, log, mcp: mcpHttp });
 
 	/** Start the web UI on demand (web_ui tool); resolves to its URL. */
 	const startWeb = (port) => {
@@ -52,9 +60,6 @@ const main = () => {
 
 	engine.start({ sources: resolved.sources });
 
-	const server = createMcpServer(engine, { startWeb, log });
-	const transport = new StdioServerTransport();
-
 	let stopping = false;
 	const shutdown = () => {
 		if (stopping) {
@@ -69,6 +74,17 @@ const main = () => {
 
 	process.on("SIGINT", shutdown);
 	process.on("SIGTERM", shutdown);
+
+	if (settings.NO_STDIO) {
+		return startWeb().then((url) => {
+			log("web UI at " + url);
+			log("MCP at " + web.mcpUrl() + (settings.HTTP_TOKEN ? " (Authorization: Bearer <token>)" : ""));
+		});
+	}
+
+	const server = createMcpServer(engine, { startWeb, log });
+	const transport = new StdioServerTransport();
+
 	process.stdin.on("end", shutdown);
 	process.stdin.on("close", shutdown);
 
@@ -77,6 +93,7 @@ const main = () => {
 			if (settings.HTTP) {
 				return startWeb().then((url) => {
 					log("web UI at " + url);
+					log("MCP at " + web.mcpUrl());
 				});
 			}
 

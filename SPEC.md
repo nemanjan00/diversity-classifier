@@ -704,13 +704,19 @@ URL) additionally serves the UI from the same process. The UI shows the same
 engine, sources and state the agent is using, and it stops when the MCP
 session ends.
 
+`--no-stdio` runs without the stdio session: the server starts the HTTP
+server at once (on `--http`, default `127.0.0.1:7070`), serves MCP only at
+`/mcp` (§13.5), and runs until SIGINT/SIGTERM instead of until stdin closes.
+This is for bringing one instance up on a server and pointing agents at it.
+Stdio stays the default. Supervising the process is left to whoever starts it.
+
 ### 13.2 Security
 
 * Binds to `127.0.0.1` by default.
 * A non-loopback bind requires `--token <secret>` (or the `HTTP_TOKEN` env
-  var). The token is checked as a bearer token on `/api`, and the UI asks for
+  var). The token is checked as a bearer token on `/api` and `/mcp`, and the UI asks for
   it once and keeps it in `sessionStorage`.
-* Every `/api` request is refused (403) before auth when:
+* Every `/api` and `/mcp` request is refused (403) before auth when:
   * the server is bound to loopback and `Host` is not `127.0.0.1`, `localhost`
     or `[::1]` (DNS rebinding);
   * it carries an `Origin` other than `http(s)://<Host>` (a page on another
@@ -722,8 +728,9 @@ session ends.
 
   Without these, a loopback server with no token ran a shell command for any
   website open in the same browser (fixed in 0.4.4).
-* `--read-only` disables every mutating endpoint. This is useful when the UI
-  is shared with a team.
+* `--read-only` disables every mutating endpoint and every mutating tool for
+  `/mcp` clients. This is useful when the UI is shared with a team. It does
+  not apply to the stdio agent.
 * `--no-commands` applies to HTTP the same way it applies to MCP tools.
 
 ### 13.3 REST API + live updates
@@ -822,6 +829,24 @@ Edits from the UI and edits from the agent go through the same handlers. The
 agent gets a `definitions`-kind notification when a human changed something,
 so it doesn't fight the user's edits.
 
+### 13.5 MCP over HTTP
+
+Whenever the HTTP server runs, it also serves MCP (Streamable HTTP transport)
+at `/mcp`, alongside stdio. Several agents, or an agent on another machine,
+can then share one engine: the same sources, classifiers, events and alarms.
+
+* Each client gets its own session (`mcp-session-id`), with its own MCP server
+  instance and therefore its own notification subscription: every connected
+  client receives channel notes and resource updates. Notes from before a
+  client connected are not replayed to it.
+* A request without a session must be `initialize`; an unknown session gets
+  404 and the client initializes again. `DELETE /mcp` ends a session.
+* At most 32 sessions are open; a new one closes the least recently used.
+* The same Host/Origin/Content-Type checks, token and `--read-only` as `/api`
+  apply.
+* `web_ui` returns `mcp_url` next to `url`, so the stdio agent can hand the
+  endpoint to another agent.
+
 ## 14. Configuration
 
 CLI flags override env vars, which override defaults. All of these are exposed
@@ -852,14 +877,15 @@ retention and restarts. The same list is part of the MCP server instructions.)
 
 * Long-term storage and querying of historical logs (use Loki or Elastic).
 * Arbitrary JS in parsers. Converters are a fixed, safe set.
-* Production deployment, daemon mode, or running inside an application.
+* Production deployment, process supervision, or running inside an
+  application (`--no-stdio` exists, but restarting it is up to whoever runs it).
 * Multi-tenant (several isolated engines in one process).
 * User accounts and roles in the web UI (single token only).
 
 ## 16. Project layout
 
 ```
-bin/mcp.js                MCP stdio entrypoint (CLI flags, optional --http)
+bin/mcp.js                entrypoint: MCP over stdio (CLI flags, optional --http, --no-stdio)
 src/config/               constants + env/CLI resolution
 src/patterns/             template compiler, built-in types, filters, parser registry
 src/classifier/           classifier registry, prefilter, matching, sub-classifiers
@@ -878,7 +904,8 @@ src/engine/               wiring and the engine API; its parts share one `core` 
   digest.js               the unclassified digest
   queries.js              search, aggregate, timeseries
 src/state/                persistence
-src/mcp/                  tool + resource definitions and handlers (shared by MCP and REST)
+src/mcp/                  tool + resource definitions and handlers (shared by MCP and REST);
+                          http.js: MCP sessions at /mcp
 src/web/                  HTTP server, REST adapter, SSE, auth; public/ holds the static UI
 src/utils/                ring-buffer, debounce, filter (where), duration parsing, line assembler, top-k, sketch
 ```

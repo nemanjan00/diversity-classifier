@@ -541,7 +541,7 @@ const TOOLS = [
 	},
 	{
 		name: "web_ui",
-		description: "Start (if needed) the web UI for the human, a Kibana-like explorer of classifiers, events, histograms and dashboards, and return its URL.",
+		description: "Start (if needed) the web UI for the human, a Kibana-like explorer of classifiers, events, histograms and dashboards, and return its URL (the real port when it fell back to a free one) plus mcp_url, where other MCP clients can connect to this same instance over HTTP.",
 		inputSchema: schema({ port: num("Port (default 7070, 0 = any free port)") }),
 		handler: (_engine, args, ctx) => {
 			if (!ctx.startWeb) {
@@ -549,7 +549,7 @@ const TOOLS = [
 			}
 
 			return ctx.startWeb(args.port).then((url) => {
-				return { url };
+				return { url, mcp_url: url.replace(/\/(#.*)?$/, "/mcp") };
 			});
 		}
 	}

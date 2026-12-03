@@ -161,7 +161,9 @@ const tokenMatches = (expected, given) => {
 
 /**
  * @param {object} engine
- * @param {{ settings: object, log: function(string): void }} options
+ * @param {{ settings: object, log: function(string): void,
+ *   mcp?: { handle: function(object, object, object=): Promise, close: function() } }} options
+ *   mcp serves MCP over HTTP at /mcp (src/mcp/http.js)
  */
 const createWeb = (engine, options) => {
 	const settings = options.settings;
@@ -327,9 +329,44 @@ const createWeb = (engine, options) => {
 			});
 	};
 
+	const handleMcp = (req, res, url) => {
+		const refused = rejection(req, state.host);
+
+		if (refused) {
+			sendJson(res, 403, { error: refused });
+			return;
+		}
+
+		if (!authorised(req, url)) {
+			sendJson(res, 401, { error: "unauthorised" });
+			return;
+		}
+
+		let body = Promise.resolve(undefined);
+
+		if (req.method === "POST") {
+			body = readBody(req);
+		}
+
+		body
+			.then((parsed) => {
+				return options.mcp.handle(req, res, parsed);
+			})
+			.catch((error) => {
+				if (!res.headersSent) {
+					sendJson(res, 400, { error: error.message });
+				}
+			});
+	};
+
 	const handle = (req, res) => {
 		const url = new URL(req.url, "http://localhost");
 		const pathname = decodeURIComponent(url.pathname);
+
+		if (pathname === "/mcp" && options.mcp) {
+			handleMcp(req, res, url);
+			return;
+		}
 
 		if (pathname.indexOf("/api/") === 0) {
 			handleApi(req, res, url);
@@ -420,7 +457,20 @@ const createWeb = (engine, options) => {
 			return state.url;
 		},
 
+		/** The MCP endpoint, or null when not listening or not mounted. */
+		mcpUrl: () => {
+			if (!state.url || !options.mcp) {
+				return null;
+			}
+
+			return state.url.replace(/\/(#.*)?$/, "/mcp");
+		},
+
 		close: () => {
+			if (options.mcp) {
+				options.mcp.close();
+			}
+
 			clearInterval(state.statsTimer);
 			state.clients.forEach((client) => {
 				client.res.end();

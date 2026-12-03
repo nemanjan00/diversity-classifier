@@ -35,9 +35,13 @@ Where you can get hurt (tread carefully):
 - Redaction is pattern-based, not a guarantee.`;
 
 /**
- * Create the MCP server bound to an engine.
+ * Create the MCP server bound to an engine. One per connected client: closing
+ * it detaches its engine listeners and notification sink.
  * @param {object} engine
- * @param {{ startWeb?: function(number=): Promise<string>, log?: function(string): void }} options
+ * @param {{ startWeb?: function(number=): Promise<string>, log?: function(string): void,
+ *   readOnly?: boolean, queueBeforeInit?: boolean }} options
+ *   queueBeforeInit (default true) replays notes from before the handshake; a
+ *   client joining a running instance over HTTP does not want that backlog.
  */
 const createMcpServer = (engine, options) => {
 	const opts = options || {};
@@ -53,8 +57,16 @@ const createMcpServer = (engine, options) => {
 			instructions: INSTRUCTIONS
 		}
 	);
-	const state = { ready: false, queue: [], subscriptions: new Set() };
-	const ctx = { origin: "mcp", startWeb: opts.startWeb };
+	const state = { ready: false, closed: false, queue: [], subscriptions: new Set(), detach: [] };
+	const ctx = { origin: "mcp", startWeb: opts.startWeb, readOnly: !!opts.readOnly };
+	const queueBeforeInit = opts.queueBeforeInit !== false;
+
+	const listen = (name, handler) => {
+		engine.emitter.on(name, handler);
+		state.detach.push(() => {
+			engine.emitter.off(name, handler);
+		});
+	};
 
 	server.setRequestHandler(types.ListToolsRequestSchema, () => {
 		return {
@@ -129,23 +141,23 @@ const createMcpServer = (engine, options) => {
 	const resourceChanged = {};
 	Object.keys(RESOURCES).forEach((uri) => {
 		resourceChanged[uri] = debounce(() => {
-			if (state.ready && state.subscriptions.has(uri)) {
+			if (state.ready && !state.closed && state.subscriptions.has(uri)) {
 				server.sendResourceUpdated({ uri }).catch(() => {});
 			}
 		}, { quietMs: RESOURCE_DEBOUNCE_MS, maxWaitMs: RESOURCE_DEBOUNCE_MS * 5 });
 	});
 
-	engine.emitter.on("unclassified", () => {
+	listen("unclassified", () => {
 		resourceChanged["classifier://unclassified"]();
 		resourceChanged["classifier://stats"]();
 	});
-	engine.emitter.on("event", () => {
+	listen("event", () => {
 		resourceChanged["classifier://stats"]();
 	});
-	engine.emitter.on("alarm", () => {
+	listen("alarm", () => {
 		resourceChanged["classifier://alarms"]();
 	});
-	engine.emitter.on("definitions", () => {
+	listen("definitions", () => {
 		resourceChanged["classifier://stats"]();
 		resourceChanged["classifier://unclassified"]();
 	});
@@ -168,8 +180,16 @@ const createMcpServer = (engine, options) => {
 		}).catch(() => {});
 	};
 
-	engine.notifier.addSink((note) => {
+	state.detach.push(engine.notifier.addSink((note) => {
+		if (state.closed) {
+			return;
+		}
+
 		if (!state.ready) {
+			if (!queueBeforeInit) {
+				return;
+			}
+
 			state.queue.push(note);
 
 			if (state.queue.length > PRE_INIT_QUEUE) {
@@ -180,7 +200,15 @@ const createMcpServer = (engine, options) => {
 		}
 
 		send(note);
-	});
+	}));
+
+	server.onclose = () => {
+		state.closed = true;
+		state.detach.forEach((detach) => {
+			detach();
+		});
+		state.detach = [];
+	};
 
 	server.oninitialized = () => {
 		state.ready = true;

@@ -274,6 +274,25 @@ It binds to `127.0.0.1` by default. A non-loopback bind requires `--token`, and
 [qrp-shadcdn](https://github.com/nemanjan00/qrp-shadcdn), so there is no build
 step and it works offline.
 
+## Sharing one instance (MCP over HTTP)
+
+Whenever the web server runs, it also serves MCP at `/mcp` (Streamable HTTP),
+alongside stdio. Several agents, or an agent on another machine, can share one
+instance, and each connected client gets its own notifications. The `web_ui`
+tool returns the address as `mcp_url`, including the real port when 7070 was
+taken.
+
+To bring an instance up on a server without a stdio session:
+
+```sh
+npx -y @nemanjan00/diversity-classifier --no-stdio --http 0.0.0.0:7070 --token "$TOKEN" --cmd "app=journalctl -fu app"
+claude mcp add --transport http logs http://server:7070/mcp --header "Authorization: Bearer $TOKEN"
+```
+
+`--no-stdio` runs until it is stopped (SIGINT/SIGTERM). Keeping it running is
+up to you. The token, Host/Origin checks and `--read-only` apply to `/mcp` the
+same way they apply to the REST API.
+
 ## CLI
 
 ```
@@ -281,6 +300,7 @@ npx -y @nemanjan00/diversity-classifier [options]
   --cmd "[name=]command"      --file "[name=]path"      --tcp "[name=][host:]port"      --unix "[name=]path"
   --state <path>              --global-state <path>     --no-global
   --http [host:]port          --token <secret>          --read-only
+  --no-stdio                  serve MCP only at /mcp and run until stopped (implies --http 7070)
   --no-commands               forbid adding command sources through tools / UI
   --resume-sources            auto-start command sources saved in state files
 ```
@@ -302,6 +322,9 @@ Tuning goes through env vars (`DC_EVENTS_TOTAL`, `DC_UNCLASSIFIED_BUFFER`,
 - `command` sources run shell commands as the user running the server, which
   is the same trust level the agent already has in a coding session.
   `--no-commands` limits the agent to sources given on the command line.
+- `/mcp` gives every connected client the same power as the stdio agent,
+  including `add_source` for command sources. On anything but loopback use
+  `--token`, and consider `--no-commands` or `--read-only`.
 - **The web UI's API only answers its own page.** Without `--token` the
   loopback API trusts whoever reaches it, and a browser tab can reach
   `127.0.0.1`. So every `/api` request must carry a loopback `Host` (no DNS
